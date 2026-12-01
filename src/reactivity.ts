@@ -10,13 +10,7 @@
  */
 
 import { batch, signal, untracked, update, type Signal } from "./signals.ts";
-import {
-  BRAND_SYMBOL,
-  capture,
-  isObject,
-  isPlainObject,
-  tracking,
-} from "./internal.ts";
+import { BRAND_SYMBOL, capture, tracking } from "./internal.ts";
 
 const RAW = Symbol("RAW");
 const ITERATE = Symbol("ITERATE");
@@ -64,6 +58,14 @@ const builtInSymbols = new Set(
 
 const isBuiltInSymbol = (key: PropertyKey) =>
   typeof key === "symbol" && builtInSymbols.has(key);
+
+const isObject = (value: unknown): value is object =>
+  value !== null && typeof value === "object";
+
+const isPlainObject = (value: object) => {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 const isProxiable = (value: unknown) =>
   isObject(value) &&

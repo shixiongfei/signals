@@ -9,31 +9,23 @@
  * https://github.com/shixiongfei/signals
  */
 
-import * as alien from "alien-signals";
+import { getActiveSub, setActiveSub } from "alien-signals";
 
 export const BRAND_SYMBOL = Symbol.for("SHIXIONGFEI-SIGNALS");
 
-export const isObject = (value: unknown): value is object =>
-  value !== null && typeof value === "object";
-
-export const isPlainObject = (value: object) => {
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
-
 export function capture<A extends unknown[], R>(fn: (...args: A) => R) {
-  const sub = alien.getActiveSub();
+  const sub = getActiveSub();
 
   return function wrapper(this: unknown, ...args: A) {
-    const prev = alien.setActiveSub(sub);
+    const prev = setActiveSub(sub);
     try {
       return fn.apply(this, args);
     } finally {
-      alien.setActiveSub(prev);
+      setActiveSub(prev);
     }
   };
 }
 
 export function tracking() {
-  return alien.getActiveSub() !== undefined;
+  return getActiveSub() !== undefined;
 }
