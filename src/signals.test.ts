@@ -38,6 +38,10 @@ describe("Signals Unit Test", () => {
     assert.strictEqual(signals.isComputed(count), false);
     assert.strictEqual(signals.isReadableSignal(count), true);
 
+    assert.strictEqual(signals.isSignal(null), false);
+    assert.strictEqual(signals.isComputed(null), false);
+    assert.strictEqual(signals.isReadableSignal(null), false);
+
     let calls = 0;
 
     const f1 = () => {
@@ -117,6 +121,7 @@ describe("Signals Unit Test", () => {
     assert.deepStrictEqual(output, [0, 4]);
 
     assert.deepStrictEqual(signals.isEffect(dispose1), true);
+    assert.deepStrictEqual(signals.isEffect(null), false);
     assert.deepStrictEqual(signals.isEffect(count), false);
 
     dispose1();
@@ -299,7 +304,10 @@ describe("Signals Unit Test", () => {
   });
 
   test("test batch - return value and nested batch", () => {
-    assert.strictEqual(signals.batch(() => 42), 42);
+    assert.strictEqual(
+      signals.batch(() => 42),
+      42,
+    );
 
     const output: number[] = [];
     const count = signals.signal(0);
@@ -360,6 +368,7 @@ describe("Signals Unit Test", () => {
     assert.deepStrictEqual(output, [0, -100, 2]);
     assert.strictEqual(signals.isAction(setBoth), true);
     assert.strictEqual(signals.isAction(dispose1), false);
+    assert.strictEqual(signals.isAction(null), false);
 
     dispose1();
 

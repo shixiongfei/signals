@@ -22,10 +22,6 @@ export const signal = alien.signal;
 export const computed = alien.computed;
 export const effect = alien.effect;
 export const effectScope = alien.effectScope;
-export const isSignal = alien.isSignal;
-export const isComputed = alien.isComputed;
-export const isEffect = alien.isEffect;
-export const isEffectScope = alien.isEffectScope;
 export const trigger = alien.trigger;
 
 export function batch<T>(fn: () => T): T {
@@ -54,8 +50,28 @@ export function update<T>(state: Signal<T>, setter: (previousValue: T) => T) {
   state(setter(untracked(state)));
 }
 
-export function isReadableSignal<T>(fn: () => void): fn is ReadonlySignal<T> {
-  return isSignal(fn) || isComputed(fn);
+export function isSignal<T>(value: unknown): value is Signal<T> {
+  return typeof value === "function" && alien.isSignal(value as () => void);
+}
+
+export function isComputed<T>(value: unknown): value is Computed<T> {
+  return typeof value === "function" && alien.isComputed(value as () => void);
+}
+
+export function isEffect(value: unknown): value is Effect {
+  return typeof value === "function" && alien.isEffect(value as () => void);
+}
+
+export function isEffectScope(value: unknown): value is EffectScope {
+  return (
+    typeof value === "function" && alien.isEffectScope(value as () => void)
+  );
+}
+
+export function isReadableSignal<T>(
+  value: unknown,
+): value is ReadonlySignal<T> {
+  return isSignal(value) || isComputed(value);
 }
 
 const actionMap = new WeakMap<Function, Action<any, any>>();
@@ -82,8 +98,8 @@ export function action<A extends unknown[], R>(
   return wrapper as Action<A, R>;
 }
 
-export function isAction<A extends unknown[], R>(
-  fn: (...args: A) => R,
-): fn is Action<A, R> {
-  return actionSet.has(fn);
+export function isAction(value: unknown): value is Action<any, any> {
+  return (
+    typeof value === "function" && actionSet.has(value as Action<any, any>)
+  );
 }
