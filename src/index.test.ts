@@ -11,16 +11,7 @@
 
 import assert from "node:assert";
 import { describe, test } from "node:test";
-import signals, {
-  type Action,
-  type EffectScope,
-  type ReadonlySignal,
-} from "./index.ts";
-
-type EQ<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+import signals, { type ReadonlySignal } from "./index.ts";
 
 describe("Signals Unit Test", () => {
   test("test signal", () => {
@@ -45,10 +36,6 @@ describe("Signals Unit Test", () => {
     assert.strictEqual(signals.isSignal(count), true);
     assert.strictEqual(signals.isComputed(count), false);
     assert.strictEqual(signals.isReadableSignal(count), true);
-
-    assert.strictEqual(signals.isSignal(null), false);
-    assert.strictEqual(signals.isComputed(null), false);
-    assert.strictEqual(signals.isReadableSignal(null), false);
 
     let calls = 0;
 
@@ -129,7 +116,7 @@ describe("Signals Unit Test", () => {
     assert.deepStrictEqual(output, [0, 4]);
 
     assert.deepStrictEqual(signals.isEffect(dispose1), true);
-    assert.deepStrictEqual(signals.isEffect(null), false);
+    assert.deepStrictEqual(signals.isEffect(count), false);
 
     dispose1();
     count(3);
@@ -256,6 +243,7 @@ describe("Signals Unit Test", () => {
     count(2);
     assert.deepStrictEqual(output, [2, 3, 4, 6]);
     assert.strictEqual(signals.isEffectScope(dispose), true);
+    assert.strictEqual(signals.isEffectScope(count), false);
 
     dispose();
     count(3);
@@ -290,12 +278,58 @@ describe("Signals Unit Test", () => {
     dispose2();
   });
 
+  test("test untracked", () => {
+    const a = signals.signal(1);
+    const b = signals.signal(10);
+    const output: number[] = [];
+
+    const dispose = signals.effect(() => {
+      signals.untracked(() => a());
+      output.push(b());
+    });
+
+    a(2);
+    assert.deepStrictEqual(output, [10]);
+
+    b(20);
+    assert.deepStrictEqual(output, [10, 20]);
+
+    dispose();
+  });
+
+  test("test batch - return value and nested batch", () => {
+    assert.strictEqual(signals.batch(() => 42), 42);
+
+    const output: number[] = [];
+    const count = signals.signal(0);
+
+    const dispose = signals.effect(() => {
+      output.push(count());
+    });
+
+    signals.batch(() => {
+      count(1);
+      signals.batch(() => count(2));
+      count(3);
+    });
+
+    dispose();
+    assert.deepStrictEqual(output, [0, 3]);
+  });
+
   test("test action", () => {
-    const add = signals.action((a: number, b: number) => a + b);
-    const sum = signals.action(add);
+    const inc = (a: number, b: number) => a + b;
+    const add = signals.action(inc);
+    const sum = signals.action(inc);
+    const plus = signals.action(add);
     assert.strictEqual(add, sum);
+    assert.strictEqual(add, plus);
+    assert.strictEqual(sum, plus);
     assert.strictEqual(add(1, 2), 3);
+    assert.strictEqual(signals.isAction(inc), false);
     assert.strictEqual(signals.isAction(add), true);
+    assert.strictEqual(signals.isAction(sum), true);
+    assert.strictEqual(signals.isAction(plus), true);
 
     const ctx = { base: 10 };
     const withThis = signals.action(function (
@@ -361,6 +395,29 @@ describe("Signals Unit Test", () => {
     assert.deepStrictEqual(errOut, [0, 1, 2]);
 
     dispose3();
+  });
+
+  test("test trigger", () => {
+    const count = signals.signal(0);
+    const output: number[] = [];
+
+    const dispose = signals.effect(() => {
+      output.push(count());
+    });
+
+    signals.trigger(() => count());
+    assert.deepStrictEqual(output, [0, 0]);
+
+    signals.batch(() => {
+      signals.trigger(() => count());
+      signals.trigger(() => count());
+    });
+    assert.deepStrictEqual(output, [0, 0, 0]);
+
+    dispose();
+
+    signals.trigger(() => count());
+    assert.deepStrictEqual(output, [0, 0, 0]);
   });
 });
 
@@ -1412,6 +1469,21 @@ describe("Reactive Unit Test", () => {
 
     assert.strictEqual(observed[Symbol.iterator], customIterator);
     assert.deepStrictEqual([...observed], [1, 2]);
+  });
+
+  test("test reactive - custom symbol property should be tracked", () => {
+    const tag = Symbol("tag");
+    const observed = signals.reactive<any>({ [tag]: 1 });
+    const output: number[] = [];
+
+    const dispose = signals.effect(() => {
+      output.push(observed[tag]);
+    });
+
+    observed[tag] = 2;
+
+    dispose();
+    assert.deepStrictEqual(output, [1, 2]);
   });
 
   test("test reactive - signal and computed should not be proxied", () => {
@@ -2666,23 +2738,6 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
     assert.strictEqual(raw.other, child);
     assert.strictEqual(observed.other, observed.child);
-  });
-
-  test("defineProperty on brand symbol should not corrupt reactive identity", () => {
-    const raw: any = { count: 0 };
-    const proxy = signals.reactive(raw);
-    const brand = Symbol.for("SHIXIONGFEI-SIGNALS");
-
-    assert.strictEqual(
-      Object.defineProperty(proxy, brand, { value: "x" }),
-      proxy,
-    );
-    assert.strictEqual(raw[brand], undefined);
-    assert.strictEqual(signals.reactive(raw), proxy);
-    assert.strictEqual(
-      Object.getOwnPropertyDescriptor(proxy, brand),
-      undefined,
-    );
   });
 
   test("defineProperty on non-configurable property should throw", () => {

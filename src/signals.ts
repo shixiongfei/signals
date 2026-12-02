@@ -10,63 +10,23 @@
  */
 
 import * as alien from "alien-signals";
-import { BRAND_SYMBOL } from "./internal.ts";
 
-type SignalGetter<T> = { (): T };
-type SignalSetter<T> = { (value: T): void };
+export type Signal<T> = ReturnType<typeof alien.signal<T>>;
+export type Computed<T> = ReturnType<typeof alien.computed<T>>;
+export type ReadonlySignal<T> = Computed<T>;
+export type Effect = ReturnType<typeof alien.effect>;
+export type EffectScope = ReturnType<typeof alien.effectScope>;
+export type Action<A extends unknown[], R> = { (...args: A): R };
 
-export type Signal<T> = SignalGetter<T> &
-  SignalSetter<T> & {
-    readonly [BRAND_SYMBOL]: "signal";
-  };
-
-export type ReadonlySignal<T> = SignalGetter<T> & {
-  readonly [BRAND_SYMBOL]: "signal" | "computed";
-};
-
-export type Computed<T> = SignalGetter<T> & {
-  readonly [BRAND_SYMBOL]: "computed";
-};
-
-export type Effect = { (): void } & {
-  readonly [BRAND_SYMBOL]: "effect";
-};
-
-export type EffectScope = { (): void } & {
-  readonly [BRAND_SYMBOL]: "effect-scope";
-};
-
-export type Action<A extends unknown[], R> = { (...args: A): R } & {
-  readonly [BRAND_SYMBOL]: "action";
-};
-
-export function signal<T>(): Signal<T>;
-export function signal<T>(initialValue: T): Signal<T>;
-export function signal<T>(initialValue?: T): Signal<T> {
-  const state = alien.signal(initialValue);
-  Object.defineProperty(state, BRAND_SYMBOL, { value: "signal" });
-  return state as Signal<T>;
-}
-
-export function computed<T>(
-  fn: Signal<T> | Computed<T> | (() => T),
-): Computed<T> {
-  const getter = alien.computed(fn);
-  Object.defineProperty(getter, BRAND_SYMBOL, { value: "computed" });
-  return getter as Computed<T>;
-}
-
-export function effect(fn: () => void | (() => void)): Effect {
-  const dispose = alien.effect(fn);
-  Object.defineProperty(dispose, BRAND_SYMBOL, { value: "effect" });
-  return dispose as Effect;
-}
-
-export function effectScope(fn: () => void): EffectScope {
-  const dispose = alien.effectScope(fn);
-  Object.defineProperty(dispose, BRAND_SYMBOL, { value: "effect-scope" });
-  return dispose as EffectScope;
-}
+export const signal = alien.signal;
+export const computed = alien.computed;
+export const effect = alien.effect;
+export const effectScope = alien.effectScope;
+export const isSignal = alien.isSignal;
+export const isComputed = alien.isComputed;
+export const isEffect = alien.isEffect;
+export const isEffectScope = alien.isEffectScope;
+export const trigger = alien.trigger;
 
 export function batch<T>(fn: () => T): T {
   alien.startBatch();
@@ -94,58 +54,36 @@ export function update<T>(state: Signal<T>, setter: (previousValue: T) => T) {
   state(setter(untracked(state)));
 }
 
+export function isReadableSignal<T>(fn: () => void): fn is ReadonlySignal<T> {
+  return isSignal(fn) || isComputed(fn);
+}
+
+const actionMap = new WeakMap<Function, Action<any, any>>();
+const actionSet = new WeakSet<Action<any, any>>();
+
 export function action<A extends unknown[], R>(
   fn: (...args: A) => R,
 ): Action<A, R> {
-  if ((fn as any)[BRAND_SYMBOL] !== undefined) {
+  if (actionMap.has(fn)) {
+    return actionMap.get(fn) as Action<A, R>;
+  }
+
+  if (actionSet.has(fn)) {
     return fn as Action<A, R>;
   }
 
   function wrapper(this: unknown, ...args: A) {
     return batch(() => untracked(() => fn.apply(this, args)));
   }
-  Object.defineProperty(wrapper, BRAND_SYMBOL, { value: "action" });
+
+  actionMap.set(fn, wrapper);
+  actionSet.add(wrapper);
+
   return wrapper as Action<A, R>;
 }
 
-export function isSignal<T>(value: unknown): value is Signal<T> {
-  return (
-    typeof value === "function" && (value as any)[BRAND_SYMBOL] === "signal"
-  );
-}
-
-export function isComputed<T>(value: unknown): value is Computed<T> {
-  return (
-    typeof value === "function" && (value as any)[BRAND_SYMBOL] === "computed"
-  );
-}
-
-export function isReadableSignal<T>(
-  value: unknown,
-): value is ReadonlySignal<T> {
-  if (typeof value !== "function") {
-    return false;
-  }
-
-  const brand = (value as any)[BRAND_SYMBOL];
-  return brand === "signal" || brand === "computed";
-}
-
-export function isEffect(value: unknown): value is Effect {
-  return (
-    typeof value === "function" && (value as any)[BRAND_SYMBOL] === "effect"
-  );
-}
-
-export function isEffectScope(value: unknown): value is EffectScope {
-  return (
-    typeof value === "function" &&
-    (value as any)[BRAND_SYMBOL] === "effect-scope"
-  );
-}
-
-export function isAction(value: unknown): value is Action<any, any> {
-  return (
-    typeof value === "function" && (value as any)[BRAND_SYMBOL] === "action"
-  );
+export function isAction<A extends unknown[], R>(
+  fn: (...args: A) => R,
+): fn is Action<A, R> {
+  return actionSet.has(fn);
 }

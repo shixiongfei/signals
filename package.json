@@ -1,7 +1,7 @@
 {
   "name": "@shidev/signals",
   "version": "1.2.0",
-  "description": "A very simple alien-signals wrapper, designed for simpler use only.",
+  "description": "A very simple alien-signals wrapper, designed for simpler use only. Implemented a deeply reactivity system.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

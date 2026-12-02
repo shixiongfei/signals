@@ -9,8 +9,9 @@
  * https://github.com/shixiongfei/signals
  */
 
-import { batch, signal, untracked, update, type Signal } from "./signals.ts";
-import { BRAND_SYMBOL, capture, tracking } from "./internal.ts";
+import { getActiveSub, setActiveSub } from "alien-signals";
+import { batch, signal, untracked, update } from "./signals.ts";
+import type { Signal } from "./signals.ts";
 
 const RAW = Symbol("RAW");
 const ITERATE = Symbol("ITERATE");
@@ -70,10 +71,9 @@ const isPlainObject = (value: object) => {
 const isProxiable = (value: unknown) =>
   isObject(value) &&
   (Array.isArray(value) || isPlainObject(value)) &&
-  (value as any)[BRAND_SYMBOL] === undefined;
+  (value as any)[RAW] === undefined;
 
-const isBrandSymbol = (key: PropertyKey) =>
-  key === RAW || key === BRAND_SYMBOL || key === NOTIFY;
+const isBrandSymbol = (key: PropertyKey) => key === RAW || key === NOTIFY;
 
 const hasOwn =
   Object.hasOwn ||
@@ -100,8 +100,25 @@ const propKind = (obj: object, key: PropertyKey) => {
 
 const increment = (version: number) => version + 1;
 
+function capture<A extends unknown[], R>(fn: (...args: A) => R) {
+  const sub = getActiveSub();
+
+  return function wrapper(this: unknown, ...args: A) {
+    const prev = setActiveSub(sub);
+    try {
+      return fn.apply(this, args);
+    } finally {
+      setActiveSub(prev);
+    }
+  };
+}
+
+function tracking() {
+  return getActiveSub() !== undefined;
+}
+
 export const isReactive = (value: unknown) =>
-  isObject(value) && (value as any)[BRAND_SYMBOL] === "reactive";
+  isObject(value) && (value as any)[RAW] !== undefined;
 
 export function reactive<T>(target: T): T {
   if (!isObject(target) || isFrozen(target)) {
@@ -112,7 +129,7 @@ export function reactive<T>(target: T): T {
     return target;
   }
 
-  if ((target as any)[BRAND_SYMBOL] !== undefined) {
+  if ((target as any)[RAW] !== undefined) {
     return target;
   }
 
@@ -178,10 +195,6 @@ export function reactive<T>(target: T): T {
 
   const proxy = new Proxy(target, {
     get(obj, key, receiver) {
-      if (key === BRAND_SYMBOL) {
-        return "reactive";
-      }
-
       if (key === RAW) {
         return obj;
       }
