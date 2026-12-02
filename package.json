@@ -3,15 +3,10 @@
   "version": "1.2.0",
   "description": "A very simple alien-signals wrapper, designed for simpler use only. Implemented a deeply reactivity system.",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./dist/signals.js",
+  "types": "./dist/signals.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    },
-    "./signals": {
       "types": "./dist/signals.d.ts",
       "import": "./dist/signals.js",
       "default": "./dist/signals.js"
@@ -28,8 +23,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node ./src/index.test.ts",
-    "coverage": "node --test --experimental-test-coverage ./src"
+    "test": "node --test ./src/*.test.ts",
+    "coverage": "node --test --experimental-test-coverage ./src/*.test.ts"
   },
   "repository": {
     "type": "git",

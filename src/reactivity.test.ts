@@ -1,5 +1,5 @@
 /*
- * index.test.ts
+ * reactivity.test.ts
  *
  * Copyright (c) 2026 Xiongfei Shi
  *
@@ -11,429 +11,25 @@
 
 import assert from "node:assert";
 import { describe, test } from "node:test";
-import signals, { type ReadonlySignal } from "./index.ts";
-
-describe("Signals Unit Test", () => {
-  test("test signal", () => {
-    const count = signals.signal(0);
-    const state = signals.signal<number | undefined>();
-
-    assert.strictEqual(state(), undefined);
-    assert.strictEqual(count(), 0);
-    assert.strictEqual(signals.peek(count), 0);
-
-    count(1);
-    assert.strictEqual(count(), 1);
-
-    signals.update(count, (n) => n + 1);
-    assert.strictEqual(count(), 2);
-
-    signals.update(count, (n) => n * 10);
-    signals.update(count, (n) => n + 1);
-    assert.strictEqual(count(), 21);
-    assert.strictEqual(signals.peek(count), 21);
-
-    assert.strictEqual(signals.isSignal(count), true);
-    assert.strictEqual(signals.isComputed(count), false);
-    assert.strictEqual(signals.isReadableSignal(count), true);
-
-    let calls = 0;
-
-    const f1 = () => {
-      calls++;
-      return 1;
-    };
-
-    const f2 = () => {
-      calls++;
-      return 2;
-    };
-
-    const fn = signals.signal(f1);
-
-    assert.strictEqual(fn(), f1);
-
-    fn(f2);
-
-    assert.strictEqual(fn(), f2);
-    assert.strictEqual(signals.peek(fn), f2);
-    assert.strictEqual(calls, 0);
-
-    let received: unknown;
-
-    signals.update(fn, (prev) => {
-      received = prev;
-      return () => prev() + 10;
-    });
-
-    assert.strictEqual(received, f2);
-    assert.strictEqual(fn()(), 12);
-    assert.strictEqual(calls, 1);
-  });
-
-  test("test computed", () => {
-    const count = signals.signal(0);
-    const computed1 = signals.computed(count);
-    const readonly: ReadonlySignal<number> = computed1;
-    const computed2 = signals.computed(readonly);
-    const double = signals.computed(() => count() * 2);
-    const trible = signals.computed(() => count() * 3);
-
-    count(5);
-
-    assert.strictEqual(computed1(), 5);
-    assert.strictEqual(computed2(), 5);
-    assert.strictEqual(double(), 10);
-    assert.strictEqual(signals.peek(double), 10);
-    assert.strictEqual(trible(), 15);
-
-    assert.strictEqual(signals.isSignal(double), false);
-    assert.strictEqual(signals.isComputed(double), true);
-    assert.strictEqual(signals.isReadableSignal(double), true);
-
-    const f1 = () => 1;
-    const f2 = () => 2;
-    const flag = signals.signal(true);
-    const picked = signals.computed(() => (flag() ? f1 : f2));
-
-    assert.strictEqual(picked(), f1);
-
-    flag(false);
-
-    assert.strictEqual(picked(), f2);
-  });
-
-  test("test effect", () => {
-    const output: number[] = [];
-    const count = signals.signal(0);
-
-    count(0);
-    const dispose1 = signals.effect(() => {
-      output.push(count() * 2);
-    });
-
-    count(2);
-    assert.deepStrictEqual(output, [0, 4]);
-
-    assert.deepStrictEqual(signals.isEffect(dispose1), true);
-    assert.deepStrictEqual(signals.isEffect(count), false);
-
-    dispose1();
-    count(3);
-    assert.deepStrictEqual(output, [0, 4]);
-
-    output.splice(0, output.length);
-
-    const show = signals.signal(true);
-
-    count(0);
-    const dispose2 = signals.effect(() => {
-      if (show()) {
-        signals.effect(() => {
-          output.push(count());
-        });
-      }
-    });
-
-    count(2);
-    assert.deepStrictEqual(output, [0, 2]);
-
-    show(false);
-
-    count(3);
-    count(4);
-    assert.deepStrictEqual(output, [0, 2]);
-
-    count(0);
-    show(true);
-
-    count(5);
-    assert.deepStrictEqual(output, [0, 2, 0, 5]);
-
-    dispose2();
-    output.splice(0, output.length);
-
-    const fnA = () => 1;
-    const fnB = () => 2;
-    const fnSig = signals.signal(fnA);
-    const fnOut: unknown[] = [];
-
-    const dispose3 = signals.effect(() => {
-      fnOut.push(fnSig());
-    });
-
-    fnSig(fnB);
-
-    dispose3();
-    assert.deepStrictEqual(fnOut, [fnA, fnB]);
-
-    const num = signals.signal(1);
-    const numOut: number[] = [];
-
-    const dispose4 = signals.effect(() => {
-      numOut.push(num());
-    });
-
-    num(1);
-    signals.update(num, (v) => v);
-    signals.update(num, (v) => v + 1);
-    signals.update(num, (v) => v + 1);
-
-    dispose4();
-    assert.deepStrictEqual(numOut, [1, 2, 3]);
-
-    const src = signals.signal(0);
-    const twice = signals.computed(() => src() * 2);
-    const peekOut: number[] = [];
-
-    const dispose5 = signals.effect(() => {
-      peekOut.push(signals.peek(src) + signals.peek(twice));
-    });
-
-    src(1);
-    src(2);
-
-    dispose5();
-    assert.deepStrictEqual(peekOut, [0]);
-
-    const self = signals.signal(0);
-    let selfRuns = 0;
-
-    const dispose6 = signals.effect(() => {
-      selfRuns++;
-      signals.update(self, (v) => v + 1);
-    });
-
-    self(100);
-
-    dispose6();
-    assert.strictEqual(selfRuns, 1);
-    assert.strictEqual(self(), 100);
-
-    count(1);
-    const dispose7 = signals.effect(() => {
-      output.push(count());
-
-      return () => {
-        output.push(count() * 2);
-      };
-    });
-
-    count(2);
-    dispose7();
-    count(3);
-
-    assert.deepStrictEqual(output, [1, 4, 2, 4]);
-  });
-
-  test("test effect scope", () => {
-    const output: number[] = [];
-    const count = signals.signal(1);
-
-    const dispose = signals.effectScope(() => {
-      signals.effect(() => {
-        output.push(count() * 2);
-      });
-
-      signals.effect(() => {
-        output.push(count() * 3);
-      });
-    });
-
-    count(2);
-    assert.deepStrictEqual(output, [2, 3, 4, 6]);
-    assert.strictEqual(signals.isEffectScope(dispose), true);
-    assert.strictEqual(signals.isEffectScope(count), false);
-
-    dispose();
-    count(3);
-
-    assert.deepStrictEqual(output, [2, 3, 4, 6]);
-  });
-
-  test("test batch", () => {
-    const output: number[] = [];
-    const count = signals.signal(0);
-    const countdown = signals.signal(10);
-
-    count(0);
-
-    const dispose1 = signals.effect(() => {
-      output.push(count());
-    });
-
-    const dispose2 = signals.effect(() => {
-      output.push(countdown());
-    });
-
-    signals.batch(() => {
-      signals.update(count, (c) => c + 1);
-      output.push(-100);
-      signals.update(countdown, (c) => c - 1);
-    });
-
-    assert.deepStrictEqual(output, [0, 10, -100, 1, 9]);
-
-    dispose1();
-    dispose2();
-  });
-
-  test("test untracked", () => {
-    const a = signals.signal(1);
-    const b = signals.signal(10);
-    const output: number[] = [];
-
-    const dispose = signals.effect(() => {
-      signals.untracked(() => a());
-      output.push(b());
-    });
-
-    a(2);
-    assert.deepStrictEqual(output, [10]);
-
-    b(20);
-    assert.deepStrictEqual(output, [10, 20]);
-
-    dispose();
-  });
-
-  test("test batch - return value and nested batch", () => {
-    assert.strictEqual(signals.batch(() => 42), 42);
-
-    const output: number[] = [];
-    const count = signals.signal(0);
-
-    const dispose = signals.effect(() => {
-      output.push(count());
-    });
-
-    signals.batch(() => {
-      count(1);
-      signals.batch(() => count(2));
-      count(3);
-    });
-
-    dispose();
-    assert.deepStrictEqual(output, [0, 3]);
-  });
-
-  test("test action", () => {
-    const inc = (a: number, b: number) => a + b;
-    const add = signals.action(inc);
-    const sum = signals.action(inc);
-    const plus = signals.action(add);
-    assert.strictEqual(add, sum);
-    assert.strictEqual(add, plus);
-    assert.strictEqual(sum, plus);
-    assert.strictEqual(add(1, 2), 3);
-    assert.strictEqual(signals.isAction(inc), false);
-    assert.strictEqual(signals.isAction(add), true);
-    assert.strictEqual(signals.isAction(sum), true);
-    assert.strictEqual(signals.isAction(plus), true);
-
-    const ctx = { base: 10 };
-    const withThis = signals.action(function (
-      this: { base: number },
-      n: number,
-    ) {
-      return this.base + n;
-    });
-    assert.strictEqual(withThis.call(ctx, 5), 15);
-    assert.strictEqual(signals.isAction(withThis), true);
-
-    const output: number[] = [];
-    const a = signals.signal(0);
-    const b = signals.signal(0);
-
-    const dispose1 = signals.effect(() => {
-      output.push(a() + b());
-    });
-
-    const setBoth = signals.action((n: number) => {
-      a(n);
-      output.push(-100);
-      b(n);
-    });
-
-    setBoth(1);
-    assert.deepStrictEqual(output, [0, -100, 2]);
-    assert.strictEqual(signals.isAction(setBoth), true);
-    assert.strictEqual(signals.isAction(dispose1), false);
-
-    dispose1();
-
-    const count = signals.signal(0);
-    const readOut: number[] = [];
-    const readCount = signals.action(() => count());
-
-    const dispose2 = signals.effect(() => {
-      readOut.push(readCount());
-    });
-
-    count(1);
-    count(2);
-
-    dispose2();
-    assert.deepStrictEqual(readOut, [0]);
-
-    const errOut: number[] = [];
-    const n = signals.signal(0);
-
-    const dispose3 = signals.effect(() => {
-      errOut.push(n());
-    });
-
-    const failing = signals.action(() => {
-      n(1);
-      throw new Error("boom");
-    });
-
-    assert.throws(() => failing(), /boom/);
-    assert.deepStrictEqual(errOut, [0, 1]);
-
-    n(2);
-    assert.deepStrictEqual(errOut, [0, 1, 2]);
-
-    dispose3();
-  });
-
-  test("test trigger", () => {
-    const count = signals.signal(0);
-    const output: number[] = [];
-
-    const dispose = signals.effect(() => {
-      output.push(count());
-    });
-
-    signals.trigger(() => count());
-    assert.deepStrictEqual(output, [0, 0]);
-
-    signals.batch(() => {
-      signals.trigger(() => count());
-      signals.trigger(() => count());
-    });
-    assert.deepStrictEqual(output, [0, 0, 0]);
-
-    dispose();
-
-    signals.trigger(() => count());
-    assert.deepStrictEqual(output, [0, 0, 0]);
-  });
-});
+import * as signals from "./signals.ts";
+import * as reactivity from "./reactivity.ts";
 
 describe("Reactive Unit Test", () => {
   test("test reactive", () => {
     const output: number[] = [];
     const obj = { count: 0, arr: [-100] };
-    const observed = signals.reactive(obj);
-    const number = signals.reactive(123);
+    const observed = reactivity.reactive(obj);
+    const number = reactivity.reactive(123);
 
     assert.strictEqual(typeof number, "number");
-    assert.strictEqual(observed === signals.reactive(obj), true);
-    assert.strictEqual(observed === signals.reactive(observed), true);
-    assert.strictEqual(observed.arr === signals.reactive(observed.arr), true);
+    assert.strictEqual(observed === reactivity.reactive(obj), true);
+    assert.strictEqual(observed === reactivity.reactive(observed), true);
+    assert.strictEqual(
+      observed.arr === reactivity.reactive(observed.arr),
+      true,
+    );
     assert.strictEqual(Array.isArray(observed.arr), true);
-    assert.strictEqual(signals.isReactive(observed), true);
+    assert.strictEqual(reactivity.isReactive(observed), true);
 
     const dispose1 = signals.effect(() => {
       output.push(observed.count);
@@ -460,7 +56,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - assigning NaN repeatedly should not notify", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ x: NaN });
+    const observed = reactivity.reactive({ x: NaN });
 
     const dispose = signals.effect(() => {
       output.push(observed.x);
@@ -487,7 +83,7 @@ describe("Reactive Unit Test", () => {
     };
 
     const output: unknown[] = [];
-    const observed = signals.reactive({ fn: fn1 });
+    const observed = reactivity.reactive({ fn: fn1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.fn);
@@ -502,7 +98,7 @@ describe("Reactive Unit Test", () => {
     assert.deepStrictEqual(output, [fn1, fn2]);
 
     const sig = signals.signal(fn1);
-    const holder = signals.reactive({ sig });
+    const holder = reactivity.reactive({ sig });
 
     assert.strictEqual(holder.sig, sig);
     assert.strictEqual(holder.sig(), fn1);
@@ -515,7 +111,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - batch should run effect once", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -534,7 +130,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - read and write", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -552,7 +148,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - push", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2] });
+    const observed = reactivity.reactive({ arr: [1, 2] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -569,7 +165,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - pop", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -586,7 +182,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - shift and unshift", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [2, 3] });
+    const observed = reactivity.reactive({ arr: [2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -603,7 +199,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - splice", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3, 4] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3, 4] });
 
     const dispose = signals.effect(() => {
       output.push([observed.arr.length, observed.arr[1], observed.arr[2]]);
@@ -623,7 +219,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - length", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -640,7 +236,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - new index", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ arr: [] as number[] });
+    const observed = reactivity.reactive({ arr: [] as number[] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -656,7 +252,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - independent index", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2] });
+    const observed = reactivity.reactive({ arr: [1, 2] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -673,7 +269,7 @@ describe("Reactive Unit Test", () => {
   test("test reactive array - raw object bypasses reactivity", () => {
     const output: number[] = [];
     const obj = { arr: [1] };
-    const observed = signals.reactive(obj);
+    const observed = reactivity.reactive(obj);
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -689,7 +285,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive array - sort comparator inside effect should track its own dependencies", () => {
-    const observed = signals.reactive({ list: [3, 1, 2], desc: false });
+    const observed = reactivity.reactive({ list: [3, 1, 2], desc: false });
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -697,18 +293,18 @@ describe("Reactive Unit Test", () => {
       observed.list.sort((a, b) => (observed.desc ? b - a : a - b));
     });
 
-    assert.deepStrictEqual(signals.toRaw(observed.list), [1, 2, 3]);
+    assert.deepStrictEqual(reactivity.toRaw(observed.list), [1, 2, 3]);
 
     observed.desc = true;
 
     dispose();
 
-    assert.deepStrictEqual(signals.toRaw(observed.list), [3, 2, 1]);
+    assert.deepStrictEqual(reactivity.toRaw(observed.list), [3, 2, 1]);
     assert.strictEqual(runs, 2);
   });
 
   test("sort comparator reading the sorted array itself should not retrigger the effect", () => {
-    const observed = signals.reactive({ list: [3, 1, 2] });
+    const observed = reactivity.reactive({ list: [3, 1, 2] });
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -725,7 +321,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("sort(fn) inside effect should not subscribe to the array itself", () => {
-    const observed = signals.reactive({ list: [3, 1, 2] });
+    const observed = reactivity.reactive({ list: [3, 1, 2] });
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -742,7 +338,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - callbacks of non-mutating array methods inside effect are tracked", () => {
     const output: number[][] = [];
-    const observed = signals.reactive({ list: [1, 2, 3], factor: 1 });
+    const observed = reactivity.reactive({ list: [1, 2, 3], factor: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.list.map((n) => n * observed.factor));
@@ -760,7 +356,7 @@ describe("Reactive Unit Test", () => {
 
   test("read should reflect raw mutation regardless of signal existence", () => {
     const raw = { a: 1, b: 1 };
-    const observed = signals.reactive(raw);
+    const observed = reactivity.reactive(raw);
 
     const dispose = signals.effect(() => {
       observed.a;
@@ -777,7 +373,7 @@ describe("Reactive Unit Test", () => {
 
   test("assigning same value should not notify", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ a: 1 });
+    const observed = reactivity.reactive({ a: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.a);
@@ -792,7 +388,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - assign at length should notify length", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1, 2] });
+    const observed = reactivity.reactive({ arr: [1, 2] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -807,7 +403,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - shrink length should notify removed index", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[2]);
@@ -821,7 +417,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive array - shrink length should not leave stale index value", () => {
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     assert.strictEqual(observed.arr[2], 3);
 
@@ -832,7 +428,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - shrink then regrow should keep index subscribers working", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[2]);
@@ -848,7 +444,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - shrink length should react to Object.keys", () => {
     const output: string[][] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(Object.keys(observed.arr));
@@ -863,7 +459,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - shrink length should notify has for undefined element", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ arr: (number | undefined)[] }>({
+    const observed = reactivity.reactive<{ arr: (number | undefined)[] }>({
       arr: [1, undefined],
     });
 
@@ -880,14 +476,14 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - indexOf and includes should find raw item", () => {
     const item = { id: 1 };
-    const observed = signals.reactive({ list: [{ id: 0 }, item] });
+    const observed = reactivity.reactive({ list: [{ id: 0 }, item] });
 
     assert.strictEqual(observed.list.indexOf(item), 1);
     assert.strictEqual(observed.list.includes(item), true);
   });
 
   test("test reactive array - push inside effect should not retrigger itself", () => {
-    const observed = signals.reactive({ arr: [] as number[] });
+    const observed = reactivity.reactive({ arr: [] as number[] });
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -904,7 +500,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive array - length assigned with same numeric string should stay number", () => {
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     (observed.arr as any).length = "3";
 
@@ -914,7 +510,7 @@ describe("Reactive Unit Test", () => {
   test("test reactive array - indexOf, lastIndexOf and includes should accept raw and proxy", () => {
     const a = { id: 0 };
     const b = { id: 1 };
-    const observed = signals.reactive({ list: [a, b, 2] as unknown[] });
+    const observed = reactivity.reactive({ list: [a, b, 2] as unknown[] });
     const proxyB = observed.list[1];
 
     assert.strictEqual(observed.list.indexOf(b), 1);
@@ -931,7 +527,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - indexOf with fromIndex should still work", () => {
     const a = { id: 0 };
-    const observed = signals.reactive({ list: [a, a] });
+    const observed = reactivity.reactive({ list: [a, a] });
 
     assert.strictEqual(observed.list.indexOf(a, 1), 1);
     assert.strictEqual(observed.list.indexOf(a, 2), -1);
@@ -940,7 +536,7 @@ describe("Reactive Unit Test", () => {
   test("test reactive array - splice with indexOf of raw item should remove the right item", () => {
     const a = { id: 0 };
     const b = { id: 1 };
-    const observed = signals.reactive({ list: [a, b] });
+    const observed = reactivity.reactive({ list: [a, b] });
 
     observed.list.splice(observed.list.indexOf(a), 1);
 
@@ -951,7 +547,7 @@ describe("Reactive Unit Test", () => {
   test("test reactive array - indexOf with raw item should be tracked", () => {
     const b = { id: 1 };
     const output: number[] = [];
-    const observed = signals.reactive({ list: [{ id: 0 }, b] });
+    const observed = reactivity.reactive({ list: [{ id: 0 }, b] });
 
     const dispose = signals.effect(() => {
       output.push(observed.list.indexOf(b));
@@ -966,7 +562,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - sort and reverse should notify index readers", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [3, 1, 2] });
+    const observed = reactivity.reactive({ arr: [3, 1, 2] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr[0]);
@@ -982,7 +578,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - for...of should be tracked", () => {
     const output: number[][] = [];
-    const observed = signals.reactive({ arr: [1, 2] });
+    const observed = reactivity.reactive({ arr: [1, 2] });
 
     const dispose = signals.effect(() => {
       const items: number[] = [];
@@ -1006,7 +602,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - growing length should not notify Object.keys", () => {
     const output: string[][] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(Object.keys(observed.arr));
@@ -1021,7 +617,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - search should miss raw item that is reactive elsewhere", () => {
     const other = { id: 9 };
-    const observed = signals.reactive({ list: [{ id: 0 }], other });
+    const observed = reactivity.reactive({ list: [{ id: 0 }], other });
 
     observed.other;
 
@@ -1031,14 +627,14 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive array - lastIndexOf fromIndex should be preserved", () => {
     const a = { id: 0 };
-    const observed = signals.reactive({ list: [a, a] });
+    const observed = reactivity.reactive({ list: [a, a] });
 
     assert.strictEqual(observed.list.lastIndexOf(a), 1);
     assert.strictEqual(observed.list.lastIndexOf(a, 0), 0);
   });
 
   test("test reactive array - mutation inside effect should not subscribe to the array", () => {
-    const observed = signals.reactive({ count: 0, log: [] as number[] });
+    const observed = reactivity.reactive({ count: 0, log: [] as number[] });
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -1059,7 +655,7 @@ describe("Reactive Unit Test", () => {
     const f2 = () => 2;
     const f3 = () => 3;
     const f4 = () => 4;
-    const observed = signals.reactive({ list: [] as Array<() => number> });
+    const observed = reactivity.reactive({ list: [] as Array<() => number> });
 
     observed.list.push(f1);
     observed.list.unshift(f2);
@@ -1074,7 +670,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive array - shrink sparse array should be fast", () => {
-    const observed = signals.reactive({ arr: [] as number[] });
+    const observed = reactivity.reactive({ arr: [] as number[] });
 
     observed.arr[50_000_000] = 1;
 
@@ -1086,7 +682,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive - frozen object should not throw on read", () => {
-    const observed = signals.reactive(Object.freeze({ a: { x: 1 } }));
+    const observed = reactivity.reactive(Object.freeze({ a: { x: 1 } }));
 
     assert.doesNotThrow(() => observed.a);
     assert.strictEqual(observed.a.x, 1);
@@ -1094,7 +690,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - frozen child should be stored raw", () => {
     const child = Object.freeze({ x: { y: 1 } });
-    const observed = signals.reactive({ child });
+    const observed = reactivity.reactive({ child });
 
     assert.strictEqual(observed.child, child);
     assert.doesNotThrow(() => observed.child.x);
@@ -1102,7 +698,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - prototype property should not create signal", () => {
     const proto = Object.create({ foo: 1 });
-    const observed = signals.reactive(proto);
+    const observed = reactivity.reactive(proto);
     const output: number[] = [];
 
     const dispose = signals.effect(() => {
@@ -1114,11 +710,11 @@ describe("Reactive Unit Test", () => {
     dispose();
 
     assert.deepStrictEqual(output, [1]);
-    assert.strictEqual(signals.isReactive(observed), false);
+    assert.strictEqual(reactivity.isReactive(observed), false);
   });
 
   test("test reactive - missing property should create dependency", () => {
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
     const output: unknown[] = [];
 
     const dispose = signals.effect(() => {
@@ -1134,7 +730,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - delete property", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -1149,7 +745,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - delete and set property again", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -1165,7 +761,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - delete and re-add inside one user batch should still notify", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -1183,7 +779,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - delete missing property", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -1198,7 +794,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - should not react to delete prototype property", () => {
     const proto = Object.create({ foo: 1 });
-    const observed = signals.reactive(proto);
+    const observed = reactivity.reactive(proto);
 
     const output: unknown[] = [];
 
@@ -1211,12 +807,12 @@ describe("Reactive Unit Test", () => {
     dispose();
 
     assert.deepStrictEqual(output, [1]);
-    assert.strictEqual(signals.isReactive(observed), false);
+    assert.strictEqual(reactivity.isReactive(observed), false);
   });
 
   test("test reactive - should not react to change and delete prototype property", () => {
     const proto = Object.create({ foo: 1 });
-    const observed = signals.reactive(proto);
+    const observed = reactivity.reactive(proto);
 
     const output: unknown[] = [];
 
@@ -1231,12 +827,12 @@ describe("Reactive Unit Test", () => {
     dispose();
 
     assert.deepStrictEqual(output, [1]);
-    assert.strictEqual(signals.isReactive(observed), false);
+    assert.strictEqual(reactivity.isReactive(observed), false);
   });
 
   test("test reactive - delete array index", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive([10, 20]);
+    const observed = reactivity.reactive([10, 20]);
 
     const dispose = signals.effect(() => {
       output.push(observed[0]);
@@ -1252,7 +848,7 @@ describe("Reactive Unit Test", () => {
 
   test("Object.hasOwn should react when property is added and deleted", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push(Object.hasOwn(observed, "foo"));
@@ -1268,7 +864,7 @@ describe("Reactive Unit Test", () => {
 
   test("Object.hasOwn should not react to value changes", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive({ foo: 1 });
+    const observed = reactivity.reactive({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(Object.hasOwn(observed, "foo"));
@@ -1283,7 +879,7 @@ describe("Reactive Unit Test", () => {
 
   test("Object.hasOwn on array index should react when array shrinks", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push(Object.hasOwn(observed.arr, 2));
@@ -1297,7 +893,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("assigning inside effect should not subscribe to structure", () => {
-    const observed = signals.reactive<{ a?: number; b?: number }>({});
+    const observed = reactivity.reactive<{ a?: number; b?: number }>({});
     let runs = 0;
 
     const dispose = signals.effect(() => {
@@ -1313,7 +909,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("throwing setter should not leave the write flag set", () => {
-    const observed: any = signals.reactive({
+    const observed: any = reactivity.reactive({
       set boom(_: number) {
         throw new Error("boom");
       },
@@ -1338,7 +934,7 @@ describe("Reactive Unit Test", () => {
 
   test("in on accessor should react when accessor property is deleted and re-added", () => {
     const output: boolean[] = [];
-    const observed: any = signals.reactive({
+    const observed: any = reactivity.reactive({
       get foo() {
         return 1;
       },
@@ -1357,7 +953,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("reads outside effect should not prevent later tracking", () => {
-    const observed = signals.reactive({ a: 1, list: [1, 2, 3] });
+    const observed = reactivity.reactive({ a: 1, list: [1, 2, 3] });
 
     assert.strictEqual(observed.a, 1);
     assert.strictEqual(observed.list[1], 2);
@@ -1383,7 +979,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("element-moving mutation before subscribing should not break tracking", () => {
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       list: [{ id: 1 }, { id: 2 }, { id: 3 }],
     });
 
@@ -1403,7 +999,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("computed should track reads", () => {
-    const observed = signals.reactive({ a: 1 });
+    const observed = reactivity.reactive({ a: 1 });
     const s = signals.signal(1);
     const double = signals.computed(() => observed.a * 2);
     const sum = signals.computed(() => s() + observed.a);
@@ -1423,11 +1019,14 @@ describe("Reactive Unit Test", () => {
   });
 
   test("proxy nested in an assigned container stays in raw", () => {
-    const observed = signals.reactive({ child: { x: 1 }, list: [] as any[] });
+    const observed = reactivity.reactive({
+      child: { x: 1 },
+      list: [] as any[],
+    });
 
     observed.list = [observed.child];
 
-    assert.throws(() => structuredClone(signals.toRaw(observed)));
+    assert.throws(() => structuredClone(reactivity.toRaw(observed)));
   });
 
   test("locked object property should not throw outside effect", () => {
@@ -1435,7 +1034,7 @@ describe("Reactive Unit Test", () => {
 
     Object.defineProperty(raw, "cfg", { value: { a: 1 } });
 
-    const observed = signals.reactive(raw);
+    const observed = reactivity.reactive(raw);
 
     assert.doesNotThrow(() => observed.cfg);
     assert.strictEqual(observed.cfg.a, 1);
@@ -1446,7 +1045,7 @@ describe("Reactive Unit Test", () => {
 
     Object.defineProperty(raw, "cfg", { value: { a: 1 } });
 
-    const observed = signals.reactive(raw);
+    const observed = reactivity.reactive(raw);
     const output: unknown[] = [];
 
     const dispose = signals.effect(() => {
@@ -1459,7 +1058,7 @@ describe("Reactive Unit Test", () => {
   });
 
   test("test reactive - setting a built-in symbol key should bypass reactivity tracking", () => {
-    const observed = signals.reactive<any>({});
+    const observed = reactivity.reactive<any>({});
     const customIterator = function* () {
       yield 1;
       yield 2;
@@ -1473,7 +1072,7 @@ describe("Reactive Unit Test", () => {
 
   test("test reactive - custom symbol property should be tracked", () => {
     const tag = Symbol("tag");
-    const observed = signals.reactive<any>({ [tag]: 1 });
+    const observed = reactivity.reactive<any>({ [tag]: 1 });
     const output: number[] = [];
 
     const dispose = signals.effect(() => {
@@ -1490,16 +1089,16 @@ describe("Reactive Unit Test", () => {
     const s = signals.signal(1);
     const c = signals.computed(() => s() * 2);
 
-    assert.strictEqual(signals.reactive(s), s);
-    assert.strictEqual(signals.reactive(c), c);
+    assert.strictEqual(reactivity.reactive(s), s);
+    assert.strictEqual(reactivity.reactive(c), c);
 
-    const observed = signals.reactive({ s, c, list: [s, c] });
+    const observed = reactivity.reactive({ s, c, list: [s, c] });
 
     assert.strictEqual(observed.s, s);
     assert.strictEqual(observed.c, c);
     assert.strictEqual(observed.list[0], s);
     assert.strictEqual(observed.list[1], c);
-    assert.strictEqual(signals.isReactive(observed.s), false);
+    assert.strictEqual(reactivity.isReactive(observed.s), false);
     assert.strictEqual(signals.isSignal(observed.s), true);
     assert.strictEqual(signals.isComputed(observed.c), true);
 
@@ -1525,7 +1124,7 @@ describe("Reactive Unit Test", () => {
     const holder = signals.signal(raw);
 
     assert.strictEqual(holder(), raw);
-    assert.strictEqual(signals.isReactive(holder()), false);
+    assert.strictEqual(reactivity.isReactive(holder()), false);
   });
 });
 
@@ -1533,7 +1132,7 @@ describe("Reactive Structure Unit Test", () => {
   test("for...in should react to new property", () => {
     const output: string[][] = [];
 
-    const observed = signals.reactive<{ foo: number; bar?: number }>({
+    const observed = reactivity.reactive<{ foo: number; bar?: number }>({
       foo: 1,
     });
 
@@ -1557,7 +1156,7 @@ describe("Reactive Structure Unit Test", () => {
   test("for...in should react to deleted property", () => {
     const output: string[][] = [];
 
-    const observed = signals.reactive<{ foo?: number; bar?: number }>({
+    const observed = reactivity.reactive<{ foo?: number; bar?: number }>({
       foo: 1,
       bar: 2,
     });
@@ -1581,7 +1180,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("for...in should not react to existing property value changes", () => {
     const output: string[][] = [];
-    const observed = signals.reactive({ foo: 1 });
+    const observed = reactivity.reactive({ foo: 1 });
 
     const dispose = signals.effect(() => {
       const keys: string[] = [];
@@ -1602,7 +1201,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("for...in should not react to prototype property changes", () => {
     const proto = Object.create({ foo: 1 });
-    const observed = signals.reactive(proto);
+    const observed = reactivity.reactive(proto);
     const output: string[][] = [];
 
     const dispose = signals.effect(() => {
@@ -1620,12 +1219,12 @@ describe("Reactive Structure Unit Test", () => {
     dispose();
 
     assert.deepStrictEqual(output, [["foo"]]);
-    assert.strictEqual(signals.isReactive(observed), false);
+    assert.strictEqual(reactivity.isReactive(observed), false);
   });
 
   test("for...in should not react to prototype property deleted", () => {
     const proto = Object.create({ foo: 1 });
-    const observed = signals.reactive(proto);
+    const observed = reactivity.reactive(proto);
     const output: string[][] = [];
 
     const dispose = signals.effect(() => {
@@ -1643,12 +1242,12 @@ describe("Reactive Structure Unit Test", () => {
     dispose();
 
     assert.deepStrictEqual(output, [["foo"]]);
-    assert.strictEqual(signals.isReactive(observed), false);
+    assert.strictEqual(reactivity.isReactive(observed), false);
   });
 
   test("for...in and property value dependency should run once", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       const keys: string[] = [];
@@ -1672,7 +1271,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has should react when missing property is added", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push("foo" in observed);
@@ -1687,7 +1286,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has should react when property is deleted", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push("foo" in observed);
@@ -1702,7 +1301,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has should only depend on the requested property", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number; bar?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number; bar?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push("foo" in observed);
@@ -1718,7 +1317,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has property dependency should be batched together", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push(["foo" in observed, observed.foo]);
@@ -1736,7 +1335,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has should react when property with undefined value is deleted", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: undefined });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: undefined });
 
     const dispose = signals.effect(() => {
       output.push("foo" in observed);
@@ -1751,7 +1350,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("has should react when property is added with undefined value", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push("foo" in observed);
@@ -1767,7 +1366,7 @@ describe("Reactive Structure Unit Test", () => {
   test("Object.keys should react to structural changes", () => {
     const output: string[][] = [];
 
-    const observed = signals.reactive<{ bar?: number; foo?: number }>({
+    const observed = reactivity.reactive<{ bar?: number; foo?: number }>({
       foo: 1,
     });
 
@@ -1785,7 +1384,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("Object.keys should react when an own key shadows Object.prototype member", () => {
     const output: string[][] = [];
-    const observed = signals.reactive<any>({});
+    const observed = reactivity.reactive<any>({});
 
     const dispose = signals.effect(() => {
       output.push(Object.keys(observed));
@@ -1801,7 +1400,7 @@ describe("Reactive Structure Unit Test", () => {
   test("Object.entries should react to structural changes", () => {
     const output: [string, unknown][][] = [];
 
-    const observed = signals.reactive<{ foo: number; bar?: number }>({
+    const observed = reactivity.reactive<{ foo: number; bar?: number }>({
       foo: 1,
     });
 
@@ -1825,7 +1424,7 @@ describe("Reactive Structure Unit Test", () => {
   test("Object.values should react to structural changes", () => {
     const output: number[][] = [];
 
-    const observed = signals.reactive<{ foo: number; bar?: number }>({
+    const observed = reactivity.reactive<{ foo: number; bar?: number }>({
       foo: 1,
     });
 
@@ -1843,7 +1442,7 @@ describe("Reactive Structure Unit Test", () => {
   test("Reflect.ownKeys should react to structural changes", () => {
     const output: PropertyKey[][] = [];
 
-    const observed = signals.reactive<{ foo?: number; bar?: number }>({
+    const observed = reactivity.reactive<{ foo?: number; bar?: number }>({
       foo: 1,
     });
 
@@ -1861,7 +1460,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("new property should batch property and iteration dependencies", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push([observed.foo, Object.keys(observed)]);
@@ -1879,7 +1478,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("updating existing property should only trigger property dependency", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ foo: 1 });
+    const observed = reactivity.reactive({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push([observed.foo, Object.keys(observed)]);
@@ -1899,7 +1498,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("delete should batch property and iteration dependencies", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push([observed.foo, Object.keys(observed)]);
@@ -1917,7 +1516,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("delete and re-add should trigger once per mutation", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number }>({ foo: 1 });
+    const observed = reactivity.reactive<{ foo?: number }>({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push([observed.foo, Object.keys(observed)]);
@@ -1937,7 +1536,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("user batch and internal mutation batch should not cause duplicate effects", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive<{ foo?: number; bar?: number }>({});
+    const observed = reactivity.reactive<{ foo?: number; bar?: number }>({});
 
     const dispose = signals.effect(() => {
       output.push([observed.foo, observed.bar, Object.keys(observed)]);
@@ -1961,7 +1560,7 @@ describe("Reactive Structure Unit Test", () => {
     const m = new Map([[1, 2]]);
     const s = new Set([1]);
     const r = /a/;
-    const observed = signals.reactive({ d, m, s, r });
+    const observed = reactivity.reactive({ d, m, s, r });
 
     assert.strictEqual(observed.d, d);
     assert.strictEqual(observed.m, m);
@@ -1976,7 +1575,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("raw object inside array should be stored raw", () => {
     const d = new Date(0);
-    const observed = signals.reactive({ list: [d] });
+    const observed = reactivity.reactive({ list: [d] });
 
     assert.strictEqual(observed.list[0], d);
     assert.strictEqual(observed.list.indexOf(d), 0);
@@ -1984,7 +1583,7 @@ describe("Reactive Structure Unit Test", () => {
 
   test("replacing a Date field should still notify", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ d: new Date(0) });
+    const observed = reactivity.reactive({ d: new Date(0) });
 
     const dispose = signals.effect(() => {
       output.push(observed.d.getTime());
@@ -2001,7 +1600,7 @@ describe("Reactive Structure Unit Test", () => {
 describe("Reactive Accessor Unit Test", () => {
   test("getter should depend on multiple properties", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
       b: 2,
 
@@ -2024,7 +1623,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter should not rerun effect when unrelated property changes", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
       other: 0,
 
@@ -2047,7 +1646,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter depending on another getter should be tracked", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get double() {
@@ -2072,7 +1671,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("setter should notify effect reading the getter", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       _v: 1,
 
       get v() {
@@ -2097,7 +1696,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("setter writing multiple properties should run effect once", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 0,
       b: 0,
 
@@ -2124,7 +1723,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("in on accessor should not rerun effect when getter dependency changes", () => {
     const output: boolean[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get double() {
@@ -2145,7 +1744,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter should return fresh value after 'in' check", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get double() {
@@ -2168,7 +1767,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter should stay fresh in effect that also uses 'in'", () => {
     const output: [boolean, number][] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get double() {
@@ -2193,7 +1792,7 @@ describe("Reactive Accessor Unit Test", () => {
   test("in should not invoke own getter nor depend on its dependencies", () => {
     let calls = 0;
     const output: boolean[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get foo() {
@@ -2216,7 +1815,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter returning derived array should be tracked", () => {
     const output: number[][] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       items: [1, 2, 3],
 
       get evens() {
@@ -2237,7 +1836,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter returning new object should be tracked", () => {
     const output: string[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       price: 10,
       qty: 2,
 
@@ -2262,7 +1861,7 @@ describe("Reactive Accessor Unit Test", () => {
   test("getter returning shared raw object should be reactive through wrap", () => {
     const output: number[] = [];
     const shared = { n: 1 };
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       get item() {
         return shared;
       },
@@ -2281,7 +1880,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter returning reactive array should keep identity", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       list: [1],
 
       get view() {
@@ -2304,7 +1903,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("getter over array of objects should react to element and structure changes", () => {
     const output: string[][] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       users: [
         { name: "a", active: true },
         { name: "b", active: false },
@@ -2329,7 +1928,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("setter accepting array should notify effect reading the getter", () => {
     const output: string[][] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       _tags: ["a"] as string[],
 
       get tags() {
@@ -2354,7 +1953,7 @@ describe("Reactive Accessor Unit Test", () => {
   });
 
   test("test reactive - setter-only property should not cache assigned value", () => {
-    const observed: any = signals.reactive({
+    const observed: any = reactivity.reactive({
       _v: 0,
 
       set v(x: number) {
@@ -2372,7 +1971,7 @@ describe("Reactive Accessor Unit Test", () => {
 
   test("repeated 'in' on accessor should not cache or invoke getter", () => {
     let calls = 0;
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: 1,
 
       get foo() {
@@ -2394,17 +1993,20 @@ describe("Reactive Accessor Unit Test", () => {
 describe("Reactive toRaw Unit Test", () => {
   test("toRaw should return the original object and array", () => {
     const obj = { arr: [1, 2], child: { x: 1 } };
-    const observed = signals.reactive(obj);
+    const observed = reactivity.reactive(obj);
 
-    assert.strictEqual(signals.toRaw(observed), obj);
-    assert.strictEqual(signals.toRaw(observed.arr), obj.arr);
-    assert.strictEqual(signals.toRaw(observed.child), obj.child);
+    assert.strictEqual(reactivity.toRaw(observed), obj);
+    assert.strictEqual(reactivity.toRaw(observed.arr), obj.arr);
+    assert.strictEqual(reactivity.toRaw(observed.child), obj.child);
 
-    assert.strictEqual(signals.isReactive(observed), true);
-    assert.strictEqual(signals.isReactive(observed.arr), true);
-    assert.strictEqual(signals.isReactive(observed.child), true);
-    assert.strictEqual(signals.isReactive(obj), false);
-    assert.strictEqual(signals.isReactive(signals.toRaw(observed)), false);
+    assert.strictEqual(reactivity.isReactive(observed), true);
+    assert.strictEqual(reactivity.isReactive(observed.arr), true);
+    assert.strictEqual(reactivity.isReactive(observed.child), true);
+    assert.strictEqual(reactivity.isReactive(obj), false);
+    assert.strictEqual(
+      reactivity.isReactive(reactivity.toRaw(observed)),
+      false,
+    );
   });
 
   test("toRaw should return non-reactive values as is", () => {
@@ -2412,12 +2014,12 @@ describe("Reactive toRaw Unit Test", () => {
     const d = new Date(0);
     const fn = () => 1;
 
-    assert.strictEqual(signals.toRaw(obj), obj);
-    assert.strictEqual(signals.toRaw(d), d);
-    assert.strictEqual(signals.toRaw(fn), fn);
-    assert.strictEqual(signals.toRaw(1), 1);
-    assert.strictEqual(signals.toRaw(null), null);
-    assert.strictEqual(signals.toRaw(undefined), undefined);
+    assert.strictEqual(reactivity.toRaw(obj), obj);
+    assert.strictEqual(reactivity.toRaw(d), d);
+    assert.strictEqual(reactivity.toRaw(fn), fn);
+    assert.strictEqual(reactivity.toRaw(1), 1);
+    assert.strictEqual(reactivity.toRaw(null), null);
+    assert.strictEqual(reactivity.toRaw(undefined), undefined);
 
     const nonReactive: unknown[] = [
       obj,
@@ -2432,28 +2034,28 @@ describe("Reactive toRaw Unit Test", () => {
     ];
 
     for (const v of nonReactive) {
-      assert.strictEqual(signals.isReactive(v), false);
+      assert.strictEqual(reactivity.isReactive(v), false);
     }
   });
 
   test("toRaw should not create a proxy for a plain object", () => {
     const obj = { child: { x: 1 } };
 
-    signals.toRaw(obj);
-    signals.toRaw(obj.child);
+    reactivity.toRaw(obj);
+    reactivity.toRaw(obj.child);
 
-    const observed = signals.reactive(obj);
+    const observed = reactivity.reactive(obj);
 
-    assert.strictEqual(signals.toRaw(observed), obj);
-    assert.strictEqual(signals.toRaw(signals.toRaw(observed)), obj);
+    assert.strictEqual(reactivity.toRaw(observed), obj);
+    assert.strictEqual(reactivity.toRaw(reactivity.toRaw(observed)), obj);
   });
 
   test("toRaw should not subscribe the effect", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ count: 0 });
+    const observed = reactivity.reactive({ count: 0 });
 
     const dispose = signals.effect(() => {
-      output.push(signals.toRaw(observed).count);
+      output.push(reactivity.toRaw(observed).count);
     });
 
     observed.count = 1;
@@ -2465,8 +2067,8 @@ describe("Reactive toRaw Unit Test", () => {
 
   test("changes on raw object should bypass reactivity, changes through proxy should be visible on raw", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ count: 0 });
-    const raw = signals.toRaw(observed);
+    const observed = reactivity.reactive({ count: 0 });
+    const raw = reactivity.toRaw(observed);
 
     const dispose = signals.effect(() => {
       output.push(observed.count);
@@ -2483,23 +2085,23 @@ describe("Reactive toRaw Unit Test", () => {
   });
 
   test("toRaw result should be usable with structuredClone", () => {
-    const observed = signals.reactive({ list: [{ id: 1 }], n: 2 });
+    const observed = reactivity.reactive({ list: [{ id: 1 }], n: 2 });
 
-    assert.deepStrictEqual(structuredClone(signals.toRaw(observed)), {
+    assert.deepStrictEqual(structuredClone(reactivity.toRaw(observed)), {
       list: [{ id: 1 }],
       n: 2,
     });
   });
 
   test("raw array should not contain proxies after element-moving mutations", () => {
-    const observed = signals.reactive({ list: [{ id: 1 }, { id: 2 }] });
+    const observed = reactivity.reactive({ list: [{ id: 1 }, { id: 2 }] });
 
     observed.list.reverse();
 
-    const raw = signals.toRaw(observed.list);
+    const raw = reactivity.toRaw(observed.list);
 
     assert.strictEqual(
-      raw.every((item) => signals.toRaw(item) === item),
+      raw.every((item) => reactivity.toRaw(item) === item),
       true,
     );
     assert.doesNotThrow(() => structuredClone(raw));
@@ -2508,13 +2110,13 @@ describe("Reactive toRaw Unit Test", () => {
   test("assigning a reactive value should read back the same proxy", () => {
     const child = { x: 1 };
     const obj: any = { child };
-    const observed = signals.reactive(obj);
+    const observed = reactivity.reactive(obj);
 
     observed.other = observed.child;
 
     assert.strictEqual(observed.other, observed.child);
     assert.notStrictEqual(observed.other, child);
-    assert.strictEqual(signals.toRaw(observed.other), child);
+    assert.strictEqual(reactivity.toRaw(observed.other), child);
 
     const output: number[] = [];
 
@@ -2530,11 +2132,14 @@ describe("Reactive toRaw Unit Test", () => {
   });
 
   test("toRawDeep should remove proxies nested in assigned containers", () => {
-    const observed = signals.reactive({ child: { x: 1 }, list: [] as any[] });
+    const observed = reactivity.reactive({
+      child: { x: 1 },
+      list: [] as any[],
+    });
 
     observed.list = [observed.child];
 
-    const plain = signals.toRawDeep(observed);
+    const plain = reactivity.toRawDeep(observed);
 
     assert.doesNotThrow(() => structuredClone(plain));
     assert.deepStrictEqual(plain, { child: { x: 1 }, list: [{ x: 1 }] });
@@ -2545,7 +2150,9 @@ describe("Reactive toRaw Unit Test", () => {
     const a: any = { n: 1 };
     a.self = a;
 
-    const plain: any = signals.toRawDeep(signals.reactive({ a, again: a }));
+    const plain: any = reactivity.toRawDeep(
+      reactivity.reactive({ a, again: a }),
+    );
 
     assert.strictEqual(plain.a, plain.again);
     assert.strictEqual(plain.a.self, plain.a);
@@ -2553,10 +2160,10 @@ describe("Reactive toRaw Unit Test", () => {
   });
 
   test("toRawDeep should keep __proto__ as an own key without changing the prototype", () => {
-    const observed = signals.reactive(
+    const observed = reactivity.reactive(
       JSON.parse('{"__proto__":{"polluted":1}}'),
     );
-    const plain: any = signals.toRawDeep(observed);
+    const plain: any = reactivity.toRawDeep(observed);
 
     assert.strictEqual(Object.hasOwn(plain, "__proto__"), true);
     assert.strictEqual(plain.polluted, undefined);
@@ -2576,7 +2183,7 @@ describe("Reactive toRaw Unit Test", () => {
       configurable: true,
     });
 
-    const plain: any = signals.toRawDeep(signals.reactive(raw));
+    const plain: any = reactivity.toRawDeep(reactivity.reactive(raw));
 
     assert.deepStrictEqual(plain[tag], { deep: 1 });
     assert.notStrictEqual(plain[tag], raw[tag]);
@@ -2596,7 +2203,7 @@ describe("Reactive toRaw Unit Test", () => {
 describe("Reactive defineProperty / accessor delete / class", () => {
   test("deleting accessor should notify effect that only reads the getter", () => {
     const output: unknown[] = [];
-    const observed: any = signals.reactive({
+    const observed: any = reactivity.reactive({
       a: 1,
 
       get double() {
@@ -2618,7 +2225,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty should notify value reader when property is added", () => {
     const output: unknown[] = [];
-    const observed: any = signals.reactive({});
+    const observed: any = reactivity.reactive({});
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -2638,7 +2245,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty should notify Object.keys when property is added", () => {
     const output: string[][] = [];
-    const observed: any = signals.reactive({});
+    const observed: any = reactivity.reactive({});
 
     const dispose = signals.effect(() => {
       output.push(Object.keys(observed));
@@ -2658,7 +2265,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty should notify when existing value is redefined", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ foo: 1 });
+    const observed = reactivity.reactive({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -2680,7 +2287,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty should notify when data property becomes accessor", () => {
     const output: number[] = [];
-    const observed: any = signals.reactive({ foo: 1 });
+    const observed: any = reactivity.reactive({ foo: 1 });
 
     const dispose = signals.effect(() => {
       output.push(observed.foo);
@@ -2699,7 +2306,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty should notify when accessor is replaced or becomes data", () => {
     const output: number[] = [];
-    const observed: any = signals.reactive({
+    const observed: any = reactivity.reactive({
       get foo() {
         return 1;
       },
@@ -2727,7 +2334,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
   test("defineProperty should store raw value", () => {
     const child = { x: 1 };
     const raw: any = { child };
-    const observed: any = signals.reactive(raw);
+    const observed: any = reactivity.reactive(raw);
 
     Object.defineProperty(observed, "other", {
       value: observed.child,
@@ -2741,7 +2348,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
   });
 
   test("defineProperty on non-configurable property should throw", () => {
-    const observed: any = signals.reactive({});
+    const observed: any = reactivity.reactive({});
 
     Object.defineProperty(observed, "k", { value: 1 });
 
@@ -2753,7 +2360,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty length should shrink array and notify", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ arr: [1, 2, 3] });
+    const observed = reactivity.reactive({ arr: [1, 2, 3] });
 
     const dispose = signals.effect(() => {
       output.push([observed.arr.length, observed.arr[2]]);
@@ -2771,7 +2378,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("defineProperty index beyond length should notify length", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ arr: [1] });
+    const observed = reactivity.reactive({ arr: [1] });
 
     const dispose = signals.effect(() => {
       output.push(observed.arr.length);
@@ -2799,7 +2406,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
     }
 
     const c = new Counter();
-    const observed = signals.reactive({ c, list: [c] });
+    const observed = reactivity.reactive({ c, list: [c] });
 
     assert.strictEqual(observed.c, c);
     assert.strictEqual(observed.list[0], c);
@@ -2809,7 +2416,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
   test("null-prototype object should still be reactive", () => {
     const output: number[] = [];
     const dict = Object.assign(Object.create(null), { a: 1 });
-    const observed = signals.reactive({ dict });
+    const observed = reactivity.reactive({ dict });
 
     const dispose = signals.effect(() => {
       output.push(observed.dict.a);
@@ -2823,7 +2430,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
   });
 
   test("Object.freeze(observed) should not break reads of nested objects", () => {
-    const observed = signals.reactive({ a: { x: 1 }, list: [{ y: 2 }] });
+    const observed = reactivity.reactive({ a: { x: 1 }, list: [{ y: 2 }] });
 
     const dispose = signals.effect(() => {
       observed.a;
@@ -2843,7 +2450,7 @@ describe("Reactive defineProperty / accessor delete / class", () => {
 
   test("Object.freeze(raw) after a tracked read should not break reads of nested objects", () => {
     const raw = { a: { x: 1 } };
-    const observed = signals.reactive(raw);
+    const observed = reactivity.reactive(raw);
 
     const dispose = signals.effect(() => {
       observed.a;
@@ -2924,7 +2531,7 @@ describe("Reactive differential test", () => {
       arr: [{ a: 1 }, 2, [3]],
     });
     const mirror: any = build();
-    const observed: any = signals.reactive(build());
+    const observed: any = reactivity.reactive(build());
 
     let latest: any;
 
@@ -3026,7 +2633,7 @@ describe("Reactive notify Unit Test", () => {
   test("notify with a single key should rerun readers of a Map or Set value", () => {
     const mapOutput: number[] = [];
     const setOutput: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       m: new Map<number, number>(),
       list: [new Set<number>()],
     });
@@ -3044,8 +2651,8 @@ describe("Reactive notify Unit Test", () => {
     assert.deepStrictEqual(mapOutput, [0]);
     assert.deepStrictEqual(setOutput, [0]);
 
-    signals.notify(observed, "m");
-    signals.notify(observed.list, 0);
+    reactivity.notify(observed, "m");
+    reactivity.notify(observed.list, 0);
 
     dispose1();
     dispose2();
@@ -3058,7 +2665,7 @@ describe("Reactive notify Unit Test", () => {
     const outA: number[] = [];
     const outB: number[] = [];
     const outC: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       a: new Set<number>(),
       b: new Set<number>(),
       c: new Set<number>(),
@@ -3078,7 +2685,7 @@ describe("Reactive notify Unit Test", () => {
     observed.b.add(1);
     observed.c.add(1);
 
-    signals.notify(observed, "a", "c");
+    reactivity.notify(observed, "a", "c");
 
     dispose1();
     dispose2();
@@ -3091,7 +2698,7 @@ describe("Reactive notify Unit Test", () => {
 
   test("notify with multiple or duplicate keys should rerun a shared effect only once", () => {
     const output: number[] = [];
-    const observed = signals.reactive({
+    const observed = reactivity.reactive({
       list: [new Set<number>(), new Set<number>()],
     });
 
@@ -3102,7 +2709,7 @@ describe("Reactive notify Unit Test", () => {
     observed.list[0].add(1);
     observed.list[1].add(1);
 
-    signals.notify(observed.list, 0, 1, 1);
+    reactivity.notify(observed.list, 0, 1, 1);
 
     dispose();
 
@@ -3112,7 +2719,7 @@ describe("Reactive notify Unit Test", () => {
   test("notify without key should trigger enumeration observers only", () => {
     const keys: string[][] = [];
     const values: number[] = [];
-    const observed = signals.reactive({ a: 1 });
+    const observed = reactivity.reactive({ a: 1 });
 
     const dispose1 = signals.effect(() => {
       keys.push(Object.keys(observed));
@@ -3121,7 +2728,7 @@ describe("Reactive notify Unit Test", () => {
       values.push(observed.a);
     });
 
-    signals.notify(observed);
+    reactivity.notify(observed);
 
     dispose1();
     dispose2();
@@ -3132,16 +2739,16 @@ describe("Reactive notify Unit Test", () => {
 
   test("notify on non-reactive values should be a no-op", () => {
     assert.doesNotThrow(() => {
-      signals.notify({ a: 1 }, "a");
-      signals.notify(new Map(), "x");
-      signals.notify(null as any);
-      signals.notify(1 as any);
+      reactivity.notify({ a: 1 }, "a");
+      reactivity.notify(new Map(), "x");
+      reactivity.notify(null as any);
+      reactivity.notify(1 as any);
     });
   });
 
   test("notify together with a normal write to the same key inside a batch should rerun once", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ m: new Map<number, number>() });
+    const observed = reactivity.reactive({ m: new Map<number, number>() });
 
     const dispose = signals.effect(() => {
       output.push(observed.m.size);
@@ -3149,7 +2756,7 @@ describe("Reactive notify Unit Test", () => {
 
     signals.batch(() => {
       observed.m = new Map([[1, 1]]);
-      signals.notify(observed, "m");
+      reactivity.notify(observed, "m");
     });
 
     dispose();
@@ -3159,7 +2766,7 @@ describe("Reactive notify Unit Test", () => {
 
   test("notify the same key repeatedly inside a batch should rerun once", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ m: new Map<number, number>() });
+    const observed = reactivity.reactive({ m: new Map<number, number>() });
 
     const dispose = signals.effect(() => {
       output.push(observed.m.size);
@@ -3167,8 +2774,8 @@ describe("Reactive notify Unit Test", () => {
 
     signals.batch(() => {
       observed.m.set(1, 1);
-      signals.notify(observed, "m");
-      signals.notify(observed, "m");
+      reactivity.notify(observed, "m");
+      reactivity.notify(observed, "m");
     });
 
     dispose();
@@ -3178,7 +2785,7 @@ describe("Reactive notify Unit Test", () => {
 
   test("notify a key and notify without key inside a batch should rerun a shared effect once", () => {
     const output: unknown[] = [];
-    const observed = signals.reactive({ m: new Map<number, number>() });
+    const observed = reactivity.reactive({ m: new Map<number, number>() });
 
     const dispose = signals.effect(() => {
       output.push([Object.keys(observed), observed.m.size]);
@@ -3186,8 +2793,8 @@ describe("Reactive notify Unit Test", () => {
 
     signals.batch(() => {
       observed.m.set(1, 1);
-      signals.notify(observed, "m");
-      signals.notify(observed);
+      reactivity.notify(observed, "m");
+      reactivity.notify(observed);
     });
 
     dispose();
@@ -3200,7 +2807,7 @@ describe("Reactive notify Unit Test", () => {
 
   test("notify should recompute a dependent computed only once", () => {
     let runs = 0;
-    const observed = signals.reactive({ m: new Map<number, number>() });
+    const observed = reactivity.reactive({ m: new Map<number, number>() });
     const size = signals.computed(() => {
       runs++;
       return observed.m.size;
@@ -3211,8 +2818,8 @@ describe("Reactive notify Unit Test", () => {
     observed.m.set(1, 1);
 
     signals.batch(() => {
-      signals.notify(observed, "m");
-      signals.notify(observed, "m");
+      reactivity.notify(observed, "m");
+      reactivity.notify(observed, "m");
     });
 
     assert.strictEqual(size(), 1);
@@ -3221,16 +2828,16 @@ describe("Reactive notify Unit Test", () => {
 
   test("separate notify calls outside a batch are separate notifications", () => {
     const output: number[] = [];
-    const observed = signals.reactive({ m: new Map<number, number>() });
+    const observed = reactivity.reactive({ m: new Map<number, number>() });
 
     const dispose = signals.effect(() => {
       output.push(observed.m.size);
     });
 
     observed.m.set(1, 1);
-    signals.notify(observed, "m");
+    reactivity.notify(observed, "m");
     observed.m.set(2, 2);
-    signals.notify(observed, "m");
+    reactivity.notify(observed, "m");
 
     dispose();
 
